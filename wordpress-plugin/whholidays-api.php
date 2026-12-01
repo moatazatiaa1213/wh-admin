@@ -863,7 +863,7 @@ function whh_print_styles(): void {
     }
     .whh-price-box .lbl   { font-size: 12px; color: #888; margin-bottom: 4px; }
     .whh-price-box .cur   { font-size: 13px; font-weight: 700; color: #2563eb; }
-    .whh-price-box .amt   { font-size: 26px; font-weight: 900; color: #2563eb; line-height: 1.1; }
+    .whh-price-box .amt   { font-size: clamp(18px, 5.5vw, 26px); font-weight: 900; color: #2563eb; line-height: 1.1; white-space: nowrap; }
 
     .whh-contact-btn {
         display: block; width: 100%; padding: 14px;
