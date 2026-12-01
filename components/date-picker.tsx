@@ -32,7 +32,7 @@ export function DatePicker({
 }: DatePickerProps) {
   const currentYear = new Date().getFullYear()
   const years = React.useMemo(
-    () => Array.from({ length: 7 }, (_, i) => currentYear - 1 + i), // currentYear-1 .. currentYear+5
+    () => Array.from({ length: 3 }, (_, i) => currentYear + i), // currentYear .. currentYear+2
     [currentYear],
   )
 
