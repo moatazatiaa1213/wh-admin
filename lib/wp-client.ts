@@ -15,7 +15,7 @@ import { mockHotels } from '@/lib/mock/hotels'
 import { mockAirlines } from '@/lib/mock/airlines'
 import { mockExcursions } from '@/lib/mock/excursions'
 import { cacheGet, cacheSet, cacheInvalidate } from '@/lib/cache'
-import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici'
+import { Agent, FormData as UndiciFormData, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici'
 
 const USE_MOCK = process.env.USE_MOCK_DATA === 'true'
 
@@ -89,17 +89,33 @@ export async function uploadTripImage(
   filename: string,
 ): Promise<{ id: number; url: string }> {
   const base = process.env.WP_BASE_URL
+  const safeName = filename.replace(/[^A-Za-z0-9._-]+/g, '-')
+
+  // The host's ModSecurity firewall 406s a PDF sent as a raw binary body, so
+  // PDFs go as a multipart file upload (what WP's own Media uploader sends).
+  let headers: Record<string, string>
+  let body: Buffer | UndiciFormData
+  if (mimeType === 'application/pdf') {
+    const form = new UndiciFormData()
+    form.append('file', new Blob([new Uint8Array(imageBuffer)], { type: mimeType }), safeName)
+    headers = { Authorization: `Basic ${wpCredentials()}`, 'User-Agent': WP_USER_AGENT }
+    body = form
+  } else {
+    headers = {
+      Authorization:         `Basic ${wpCredentials()}`,
+      'Content-Type':        mimeType,
+      'Content-Disposition': `attachment; filename="${safeName}"`,
+      'User-Agent':          WP_USER_AGENT,
+    }
+    body = imageBuffer
+  }
+
   let res: Awaited<ReturnType<typeof undiciFetch>>
   try {
     res = await undiciFetch(`${base}/wp-json/wp/v2/media`, {
       method: 'POST',
-      headers: {
-        Authorization:         `Basic ${wpCredentials()}`,
-        'Content-Type':        mimeType,
-        'Content-Disposition': `attachment; filename="${filename}"`,
-        'User-Agent':          WP_USER_AGENT,
-      },
-      body: imageBuffer,
+      headers,
+      body,
       signal: AbortSignal.timeout(20000),
       ...(wpDispatcher ? { dispatcher: wpDispatcher } : {}),
     } as UndiciRequestInit)
@@ -111,6 +127,9 @@ export async function uploadTripImage(
   }
   if (!res.ok) {
     const err = await res.text()
+    if (res.status === 406 || /mod_security/i.test(err)) {
+      throw new Error("The website's security firewall blocked this file. Upload it in WP Admin → Media instead and paste its link here.")
+    }
     throw new Error(`WP media upload failed (${res.status}): ${err}`)
   }
   const data = await res.json() as { id: number; source_url: string }
