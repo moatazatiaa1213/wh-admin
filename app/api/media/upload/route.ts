@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireAuth }  from '@/lib/api-auth'
 import { uploadTripImage } from '@/lib/wp-client'
 
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'] as const
 type AllowedMime = typeof ALLOWED_TYPES[number]
 
 export async function POST(req: Request) {
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     const mimeType = file.type as AllowedMime
     if (!ALLOWED_TYPES.includes(mimeType)) {
       return NextResponse.json(
-        { error: 'Unsupported file type. Use JPEG, PNG, WebP, or GIF.' },
+        { error: 'Unsupported file type. Use JPEG, PNG, WebP, GIF, or PDF.' },
         { status: 400 },
       )
     }

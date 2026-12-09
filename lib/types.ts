@@ -99,6 +99,7 @@ export interface Trip {
   single_rate: number
 
   featured_image?: string
+  brochure_url?: string   // uploaded brochure PDF; public trip page hides the button when unset
   status: 'draft' | 'published'
   availability: 'available' | 'completed'   // manually set; 'completed' = greyed out on public site
   created_at: string

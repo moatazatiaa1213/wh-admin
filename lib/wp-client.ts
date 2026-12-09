@@ -85,7 +85,7 @@ function wpCredentials() {
  */
 export async function uploadTripImage(
   imageBuffer: Buffer,
-  mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif',
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | 'application/pdf',
   filename: string,
 ): Promise<{ id: number; url: string }> {
   const base = process.env.WP_BASE_URL

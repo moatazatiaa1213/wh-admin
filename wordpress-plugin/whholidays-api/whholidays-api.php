@@ -209,6 +209,7 @@ function whh_format_tour( WP_Post $post ): array {
         'deposit'         => $deposit,
         'single_rate'     => $single_rate,
         'featured_image'  => get_the_post_thumbnail_url( $id, 'large' ) ?: '',
+        'brochure_url'    => get_post_meta( $id, 'whh-brochure-url', true ) ?: '',
         'status'          => $post->post_status === 'publish' ? 'published' : 'draft',
         // availability: manually set via dashboard; falls back to detecting SOLD in title
         'availability'    => get_post_meta( $id, 'whh-availability', true )
@@ -371,6 +372,7 @@ function whh_save_tour_meta( int $post_id, array $data ): void {
     if ( isset( $data['trip_number'] ) )      update_post_meta( $post_id, 'whh-trip-number',   sanitize_text_field( $data['trip_number'] ) );
     if ( isset( $data['availability'] ) )     update_post_meta( $post_id, 'whh-availability',  sanitize_text_field( $data['availability'] ) );
     if ( ! empty( $data['featured_image_id'] ) ) set_post_thumbnail( $post_id, (int) $data['featured_image_id'] );
+    if ( isset( $data['brochure_url'] ) )     update_post_meta( $post_id, 'whh-brochure-url',  esc_url_raw( $data['brochure_url'] ) );
     if ( isset( $data['city_ids'] ) )      update_post_meta( $post_id, 'whh-city-ids',      wp_json_encode( $data['city_ids'] ) );
     if ( isset( $data['hotel_ids'] ) )     update_post_meta( $post_id, 'whh-hotel-ids',     wp_json_encode( $data['hotel_ids'] ) );
     if ( isset( $data['airline_ids'] ) )   update_post_meta( $post_id, 'whh-airline-ids',   wp_json_encode( $data['airline_ids'] ) );
@@ -1325,13 +1327,15 @@ function whh_render_detail( array $t ): string {
                         Contact Us to Book
                     </a>
 
-                    <a href="https://wh-admin-theta.vercel.app/api/trips/<?php echo esc_attr( $t['id'] ); ?>/pdf"
+                    <?php if ( ! empty( $t['brochure_url'] ) ): ?>
+                    <a href="<?php echo esc_url( $t['brochure_url'] ); ?>"
                        target="_blank"
                        rel="noopener"
                        class="whh-brochure-btn"
                        download>
                         Download Brochure (PDF)
                     </a>
+                    <?php endif; ?>
                 </div>
 
                 <div class="whh-why-box">

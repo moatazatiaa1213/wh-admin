@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/select'
 import { MultiSelect }        from '@/components/multi-select'
 import { ImageUploadField }   from '@/components/image-upload-field'
+import { PdfUploadField }     from '@/components/pdf-upload-field'
 import { DatePicker } from '@/components/date-picker'
 import { InclusionSelect } from '@/components/inclusion-select'
 import { X } from 'lucide-react'
@@ -47,6 +48,7 @@ const tripSchema = z.object({
   deposit: z.coerce.number().nonnegative('Must be 0 or more'),
   single_rate: z.coerce.number().nonnegative('Must be 0 or more'),
   featured_image: z.string().url('Must be a valid URL').or(z.literal('')).optional(),
+  brochure_url: z.string().url('Must be a valid URL').or(z.literal('')).optional(),
   status: z.enum(['draft', 'published']),
   city_ids: z.array(z.string()),
   hotel_ids: z.array(z.string()),
@@ -117,6 +119,7 @@ export function TripForm({ trip, cities, hotels, airlines, excursions, nextTripN
       deposit: trip?.deposit ?? undefined,
       single_rate: trip?.single_rate ?? undefined,
       featured_image: trip?.featured_image ?? '',
+      brochure_url: trip?.brochure_url ?? '',
       status: trip?.status ?? 'draft',
       city_ids: (trip?.city_ids ?? []).filter(id => cityIdSet.has(id)),
       hotel_ids: (trip?.hotel_ids ?? []).filter(id => hotelIdSet.has(id)),
@@ -435,6 +438,20 @@ export function TripForm({ trip, cities, hotels, airlines, excursions, nextTripN
           }}
         />
         {errors.featured_image && <p className={err}>{errors.featured_image.message}</p>}
+      </div>
+
+      {/* ── Brochure PDF ── */}
+      <SectionHeader title="Brochure PDF" />
+
+      <div className="space-y-1.5">
+        <Label className={lbl}>
+          PDF <span className="text-zinc-600">(optional — the download button is hidden on the trip page without one)</span>
+        </Label>
+        <PdfUploadField
+          value={watch('brochure_url') ?? ''}
+          onChange={url => setValue('brochure_url', url, { shouldDirty: true })}
+        />
+        {errors.brochure_url && <p className={err}>{errors.brochure_url.message}</p>}
       </div>
 
       {/* ── Cities ── */}
