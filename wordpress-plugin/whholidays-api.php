@@ -1331,8 +1331,7 @@ function whh_render_detail( array $t ): string {
                     <a href="<?php echo esc_url( $t['brochure_url'] ); ?>"
                        target="_blank"
                        rel="noopener"
-                       class="whh-brochure-btn"
-                       download>
+                       class="whh-brochure-btn">
                         Download Brochure (PDF)
                     </a>
                     <?php endif; ?>
