@@ -188,7 +188,7 @@ function whh_format_tour( WP_Post $post ): array {
     $destination = get_post_meta( $id, 'whh-destination', true ) ?: '';
 
     $cat_terms     = wp_get_post_terms( $id, 'tour-destination', [ 'fields' => 'names' ] );
-    $trip_category = ( ! is_wp_error( $cat_terms ) && ! empty( $cat_terms ) ) ? $cat_terms[0] : '';
+    $trip_category = ( ! is_wp_error( $cat_terms ) && ! empty( $cat_terms ) ) ? whh_clean_term_name( $cat_terms[0] ) : '';
 
     // --- WHH custom meta (our dashboard fields stored as whh- prefixed keys) ---
     return [
@@ -266,6 +266,27 @@ function whh_trip_categories(): array {
     return [ 'Western Europe', 'Eastern Europe', 'Southern Europe', 'Northern Europe', 'Middle East', 'Far East', 'Asia', 'African Adventure' ];
 }
 
+// Some tour-destination term names were saved with invisible format characters
+// (e.g. a leading U+2060 word joiner on "Eastern Europe"/"Northern Europe").
+function whh_clean_term_name( string $name ): string {
+    return trim( preg_replace( '/\p{Cf}/u', '', $name ) );
+}
+
+// Returns the ID of the existing term whose cleaned name matches, so a save
+// never creates a duplicate term just because the stored name has an
+// invisible character the canonical name lacks. Falls back to the name.
+function whh_resolve_category_term( string $category ) {
+    $terms = get_terms( [ 'taxonomy' => 'tour-destination', 'hide_empty' => false ] );
+    if ( ! is_wp_error( $terms ) ) {
+        foreach ( $terms as $term ) {
+            if ( whh_clean_term_name( $term->name ) === $category ) {
+                return (int) $term->term_id;
+            }
+        }
+    }
+    return $category;
+}
+
 // ─── Tours: CRUD ─────────────────────────────────────────────────────────────
 
 function whh_get_tours( WP_REST_Request $req ): WP_REST_Response {
@@ -324,7 +345,9 @@ function whh_update_tour( WP_REST_Request $req ): WP_REST_Response {
         'ID'           => $post->ID,
         'post_title'   => sanitize_text_field( $data['title'] ?? $post->post_title ),
         'post_excerpt' => sanitize_textarea_field( $data['description'] ?? $post->post_excerpt ),
-        'post_status'  => ( $data['status'] ?? 'draft' ) === 'published' ? 'publish' : 'draft',
+        'post_status'  => isset( $data['status'] )
+            ? ( $data['status'] === 'published' ? 'publish' : 'draft' )
+            : $post->post_status,
     ] );
 
     whh_save_tour_meta( $post->ID, $data );
@@ -367,7 +390,7 @@ function whh_save_tour_meta( int $post_id, array $data ): void {
     // Trip Category: the ONLY thing allowed to touch tour-destination, and only
     // ever to one of the fixed curated terms (prevents junk term creation).
     if ( ! empty( $data['trip_category'] ) && in_array( $data['trip_category'], whh_trip_categories(), true ) ) {
-        wp_set_object_terms( $post_id, $data['trip_category'], 'tour-destination' );
+        wp_set_object_terms( $post_id, whh_resolve_category_term( $data['trip_category'] ), 'tour-destination' );
     }
     if ( isset( $data['trip_number'] ) )      update_post_meta( $post_id, 'whh-trip-number',   sanitize_text_field( $data['trip_number'] ) );
     if ( isset( $data['availability'] ) )     update_post_meta( $post_id, 'whh-availability',  sanitize_text_field( $data['availability'] ) );

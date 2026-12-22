@@ -78,6 +78,14 @@ export const TRIP_CATEGORIES = [
 
 export type TripCategory = typeof TRIP_CATEGORIES[number]
 
+// WordPress term names can carry invisible format characters (a leading
+// U+2060 on "Eastern Europe" broke form validation). Anything that still
+// isn't a known category becomes undefined so it can never block saving.
+export function normalizeTripCategory(raw?: string | null): TripCategory | undefined {
+  const cleaned = (raw ?? '').replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, '').trim()
+  return (TRIP_CATEGORIES as readonly string[]).includes(cleaned) ? cleaned as TripCategory : undefined
+}
+
 export interface Trip {
   id: string
   title: string

@@ -24,7 +24,7 @@ import { DatePicker } from '@/components/date-picker'
 import { InclusionSelect } from '@/components/inclusion-select'
 import { X } from 'lucide-react'
 import { formatBaggage } from '@/lib/format-baggage'
-import { TRIP_CATEGORIES, normalizeInclusion } from '@/lib/types'
+import { TRIP_CATEGORIES, normalizeInclusion, normalizeTripCategory } from '@/lib/types'
 import type { Trip, City, Hotel, Airline, Excursion, TripCategory, InclusionStatus } from '@/lib/types'
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
@@ -109,7 +109,7 @@ export function TripForm({ trip, cities, hotels, airlines, excursions, nextTripN
       trip_number: trip?.trip_number ?? nextTripNumber ?? '',
       description: trip?.description ?? '',
       destination: trip?.destination ?? '',
-      trip_category: trip?.trip_category || undefined,
+      trip_category: normalizeTripCategory(trip?.trip_category),
       travel_date: trip?.travel_date ?? '',
       end_date: trip?.end_date ?? '',
       duration_days: trip?.duration_days ?? undefined,
@@ -244,6 +244,9 @@ export function TripForm({ trip, cities, hotels, airlines, excursions, nextTripN
   // featured image that was set some other way (e.g. via the Telegram bot).
   const [featuredImageId, setFeaturedImageId] = useState<number | undefined>(undefined)
 
+  // Set when a submit fails validation, so it's never a silent no-op.
+  const [invalidSubmit, setInvalidSubmit] = useState(false)
+
   const mutation = useMutation({
     mutationFn: async (data: TripFormValues) => {
       const url = isEditing ? `/api/trips/${trip.id}` : '/api/trips'
@@ -276,7 +279,19 @@ export function TripForm({ trip, cities, hotels, airlines, excursions, nextTripN
   const err = 'text-xs text-red-400 mt-1'
 
   return (
-    <form onSubmit={handleSubmit(data => mutation.mutate(data))} className="space-y-5 max-w-3xl">
+    <form
+      onSubmit={handleSubmit(
+        data => { setInvalidSubmit(false); mutation.mutate(data) },
+        () => {
+          setInvalidSubmit(true)
+          // After the error messages render, bring the first one into view.
+          setTimeout(() => {
+            document.querySelector('form p.text-red-400')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }, 0)
+        },
+      )}
+      className="space-y-5 max-w-3xl"
+    >
 
       {/* ── API error banner ── */}
       {mutation.isError && (
@@ -347,6 +362,7 @@ export function TripForm({ trip, cities, hotels, airlines, excursions, nextTripN
             ))}
           </SelectContent>
         </Select>
+        {errors.trip_category && <p className={err}>Please pick a category from the list.</p>}
       </div>
 
       {/* ── Dates & Duration ── */}
@@ -658,6 +674,11 @@ export function TripForm({ trip, cities, hotels, airlines, excursions, nextTripN
       </div>
 
       {/* ── Error / Submit ── */}
+      {invalidSubmit && Object.keys(errors).length > 0 && (
+        <p className="text-xs text-red-400 bg-red-950/40 border border-red-900/50 rounded-md px-3 py-2">
+          Some fields need attention — see the messages in red above.
+        </p>
+      )}
       {mutation.isError && (
         <p className="text-xs text-red-400 bg-red-950/40 border border-red-900/50 rounded-md px-3 py-2">
           Failed to save trip. Please try again.
