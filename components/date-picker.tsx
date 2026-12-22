@@ -31,14 +31,20 @@ export function DatePicker({
   disabled,
 }: DatePickerProps) {
   const currentYear = new Date().getFullYear()
-  const years = React.useMemo(
-    () => Array.from({ length: 3 }, (_, i) => currentYear + i), // currentYear .. currentYear+2
-    [currentYear],
-  )
+  // Trips are booked ahead, so a year that ends within a month is dropped:
+  // in December the list starts at next year. Runs through currentYear+2.
+  const startYear = new Date(Date.now() + 31 * 24 * 60 * 60 * 1000).getFullYear()
 
   const [day, setDay]     = React.useState<number | ''>('')
   const [month, setMonth] = React.useState<number | ''>('')   // 1-12
   const [year, setYear]   = React.useState<number | ''>('')
+
+  const years = React.useMemo(() => {
+    const list = Array.from({ length: currentYear + 2 - startYear + 1 }, (_, i) => startYear + i)
+    // Keep an existing date's year selectable even when it's outside the range.
+    if (year !== '' && !list.includes(year)) list.push(year)
+    return list.sort((a, b) => a - b)
+  }, [currentYear, startYear, year])
 
   // Parse an incoming ISO value (including on mount, and whenever it changes externally)
   React.useEffect(() => {
