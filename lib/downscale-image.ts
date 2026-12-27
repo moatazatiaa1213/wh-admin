@@ -1,28 +1,22 @@
-// Vercel Serverless Functions hard-cap the request body at 4.5MB (platform
-// limit, not configurable) — see /api/media/upload. A DSLR/phone photo at
-// full resolution routinely exceeds that. Rather than reject those uploads
-// outright, shrink only the ones that need it, as little as possible, so
-// most photos still go through completely untouched at full quality.
-const MAX_UPLOAD_BYTES = 4 * 1024 * 1024
+import { MAX_MEDIA_BYTES } from '@/lib/upload-media'
+
+// Uploads are capped at 10MB (see lib/upload-media.ts). Photos within that go
+// through completely untouched at full quality, matching the WP plugin's
+// "keep what was uploaded" settings. Only bigger files are shrunk, as little
+// as possible, to fit.
+const MAX_UPLOAD_BYTES = MAX_MEDIA_BYTES
 const MAX_DIMENSION = 4096 // generous ceiling; well beyond typical web/PDF use
-// WordPress resizes every upload into many sizes; a 5000px stock photo made
-// that slow enough to time out. 2560px still covers the 2224px-wide banner.
-const MAX_PHOTO_DIMENSION = 2560
 const MIN_QUALITY = 0.5
 const QUALITY_STEP = 0.08
 
 /**
  * Returns the original file unchanged if it already fits under the upload
- * limit (and, for JPEG photos, within MAX_PHOTO_DIMENSION). Otherwise
- * re-encodes it as JPEG, first by lowering quality and then, if still too
- * large, by shrinking dimensions, stopping as soon as it fits — so the result
- * is the highest quality/resolution version that fits.
+ * limit. Otherwise re-encodes it as JPEG, first by lowering quality and then,
+ * if still too large, by shrinking dimensions, stopping as soon as it fits
+ * — so the result is the highest quality/resolution version that fits.
  */
 export async function prepareImageForUpload(file: File): Promise<File> {
-  // Only JPEGs get the photo size cap: re-encoding a PNG/WebP would drop
-  // transparency (e.g. airline logos), so those keep the old size-only rule.
-  const isJpeg = file.type === 'image/jpeg'
-  if (!isJpeg && file.size <= MAX_UPLOAD_BYTES) return file
+  if (file.size <= MAX_UPLOAD_BYTES) return file
   if (file.type === 'image/gif') {
     // Re-encoding would destroy any animation — better to fail clearly than
     // silently ship a broken static frame.
@@ -30,16 +24,10 @@ export async function prepareImageForUpload(file: File): Promise<File> {
   }
 
   const bitmap = await createImageBitmap(file)
-  const maxDimension = isJpeg ? MAX_PHOTO_DIMENSION : MAX_DIMENSION
-  if (file.size <= MAX_UPLOAD_BYTES && Math.max(bitmap.width, bitmap.height) <= maxDimension) {
-    bitmap.close()
-    return file
-  }
-
   let width = bitmap.width
   let height = bitmap.height
-  if (width > maxDimension || height > maxDimension) {
-    const scale = maxDimension / Math.max(width, height)
+  if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
+    const scale = MAX_DIMENSION / Math.max(width, height)
     width = Math.round(width * scale)
     height = Math.round(height * scale)
   }

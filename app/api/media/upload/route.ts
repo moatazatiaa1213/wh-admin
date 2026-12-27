@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 import { requireAuth }  from '@/lib/api-auth'
 import { uploadTripImage } from '@/lib/wp-client'
 
+// WordPress can take a while to build resized copies of a full-quality photo.
+export const maxDuration = 60
+
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'] as const
 type AllowedMime = typeof ALLOWED_TYPES[number]
 

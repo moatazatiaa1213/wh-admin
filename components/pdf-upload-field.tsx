@@ -2,10 +2,7 @@
 
 import { useState, useRef } from 'react'
 import { Upload, X, Loader2, FileText, ExternalLink } from 'lucide-react'
-
-// Vercel caps request bodies at ~4.5MB, and unlike photos a PDF can't be
-// shrunk in the browser — bigger files have to go through WP Admin → Media.
-const MAX_PDF_BYTES = 4 * 1024 * 1024
+import { uploadMedia, MAX_MEDIA_BYTES } from '@/lib/upload-media'
 
 interface Props {
   value: string
@@ -31,23 +28,15 @@ export function PdfUploadField({ value, onChange }: Props) {
       setError('Please choose a PDF file.')
       return
     }
-    if (file.size > MAX_PDF_BYTES) {
-      setError(`This PDF is ${(file.size / 1024 / 1024).toFixed(1)}MB (over 4MB). Upload it in WP Admin → Media, then paste its link below.`)
+    // A PDF can't be shrunk in the browser like a photo can.
+    if (file.size > MAX_MEDIA_BYTES) {
+      setError(`This PDF is ${(file.size / 1024 / 1024).toFixed(1)}MB (over 10MB). Upload it in WP Admin → Media, then paste its link below.`)
       return
     }
     setUploading(true)
     try {
-      const fd = new FormData()
-      fd.append('file', file)
-      const res = await fetch('/api/media/upload', { method: 'POST', body: fd })
-      let data: { url?: string; error?: string }
-      try {
-        data = await res.json()
-      } catch {
-        throw new Error('Upload failed — the file may be too large. Upload it in WP Admin → Media and paste its link below.')
-      }
-      if (!res.ok) throw new Error(data.error ?? 'Upload failed')
-      onChange(data.url ?? '')
+      const { url } = await uploadMedia(file)
+      onChange(url)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {

@@ -88,6 +88,14 @@ add_action( 'rest_api_init', function () {
         [ 'methods' => 'DELETE', 'callback' => 'whh_delete_package', 'permission_callback' => 'whh_auth' ],
     ] );
 
+    // Chunked media upload: the admin app runs on Vercel, which caps a request
+    // at ~4.5MB, so files up to 10MB arrive in pieces and are joined here.
+    register_rest_route( WHH_NS, '/media/chunk', [
+        'methods'             => 'POST',
+        'callback'            => 'whh_media_chunk',
+        'permission_callback' => fn() => current_user_can( 'upload_files' ),
+    ] );
+
     // Library entities: Cities, Hotels, Airlines, Excursions (stored in wp_options as JSON)
     foreach ( [ 'cities', 'hotels', 'airlines', 'excursions' ] as $entity ) {
         register_rest_route( WHH_NS, "/{$entity}", [
@@ -101,6 +109,101 @@ add_action( 'rest_api_init', function () {
         ] );
     }
 } );
+
+// ─── Chunked media upload ─────────────────────────────────────────────────────
+// Pieces are kept in wp-content/uploads/whh-chunks/<upload_id>/<index>.part
+// (web access denied) until the last one arrives, then joined, type-checked
+// against the real file content and handed to the Media Library.
+
+const WHH_CHUNK_MAX_BYTES = 10 * 1024 * 1024;
+const WHH_CHUNK_MAX_PARTS = 8;
+const WHH_CHUNK_TYPES     = [ 'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf' ];
+
+function whh_chunk_root(): string {
+    $root = trailingslashit( wp_upload_dir()['basedir'] ) . 'whh-chunks';
+    if ( ! is_dir( $root ) ) {
+        wp_mkdir_p( $root );
+        file_put_contents( $root . '/.htaccess', "Deny from all\n" );
+        file_put_contents( $root . '/index.php', "<?php // Silence is golden.\n" );
+    }
+    return $root;
+}
+
+function whh_rmdir( string $dir ): void {
+    foreach ( glob( $dir . '/*' ) ?: [] as $file ) @unlink( $file );
+    @rmdir( $dir );
+}
+
+// Joins <dir>/0.part … <dir>/<total-1>.part into $dest. False if one is missing.
+function whh_chunk_assemble( string $dir, int $total, string $dest ): bool {
+    $out = fopen( $dest, 'wb' );
+    if ( ! $out ) return false;
+    for ( $i = 0; $i < $total; $i++ ) {
+        $in = is_file( "$dir/$i.part" ) ? fopen( "$dir/$i.part", 'rb' ) : false;
+        if ( ! $in ) { fclose( $out ); @unlink( $dest ); return false; }
+        stream_copy_to_stream( $in, $out );
+        fclose( $in );
+    }
+    fclose( $out );
+    return true;
+}
+
+function whh_media_chunk( WP_REST_Request $req ): WP_REST_Response {
+    $upload_id = (string) $req->get_param( 'upload_id' );
+    $index     = (int) $req->get_param( 'index' );
+    $total     = (int) $req->get_param( 'total' );
+    $filename  = sanitize_file_name( (string) $req->get_param( 'filename' ) );
+    $chunk     = $req->get_file_params()['chunk'] ?? null;
+
+    if ( ! preg_match( '/^[a-f0-9]{32}$/', $upload_id )
+        || $total < 1 || $total > WHH_CHUNK_MAX_PARTS || $index < 0 || $index >= $total
+        || $filename === '' || empty( $chunk['tmp_name'] ) || ! empty( $chunk['error'] ) ) {
+        return new WP_REST_Response( [ 'error' => 'Invalid upload chunk' ], 400 );
+    }
+
+    $root = whh_chunk_root();
+    // Drop pieces of uploads abandoned more than an hour ago.
+    foreach ( glob( $root . '/*', GLOB_ONLYDIR ) ?: [] as $old ) {
+        if ( filemtime( $old ) < time() - HOUR_IN_SECONDS ) whh_rmdir( $old );
+    }
+
+    $dir = "$root/$upload_id";
+    if ( ( ! is_dir( $dir ) && ! wp_mkdir_p( $dir ) ) || ! move_uploaded_file( $chunk['tmp_name'], "$dir/$index.part" ) ) {
+        return new WP_REST_Response( [ 'error' => 'The uploaded file could not be moved — the server storage may be full.' ], 500 );
+    }
+
+    $parts = glob( "$dir/*.part" ) ?: [];
+    if ( array_sum( array_map( 'filesize', $parts ) ) > WHH_CHUNK_MAX_BYTES ) {
+        whh_rmdir( $dir );
+        return new WP_REST_Response( [ 'error' => 'File is larger than 10MB.' ], 413 );
+    }
+    if ( count( $parts ) < $total ) {
+        return new WP_REST_Response( [ 'received' => $index ], 200 );
+    }
+
+    $assembled = "$dir/assembled";
+    if ( ! whh_chunk_assemble( $dir, $total, $assembled ) ) {
+        whh_rmdir( $dir );
+        return new WP_REST_Response( [ 'error' => 'Upload was incomplete, please try again.' ], 400 );
+    }
+
+    $check = wp_check_filetype_and_ext( $assembled, $filename );
+    if ( ! in_array( $check['type'] ?? '', WHH_CHUNK_TYPES, true ) ) {
+        whh_rmdir( $dir );
+        return new WP_REST_Response( [ 'error' => 'Unsupported file type. Use JPEG, PNG, WebP, GIF, or PDF.' ], 415 );
+    }
+
+    require_once ABSPATH . 'wp-admin/includes/file.php';
+    require_once ABSPATH . 'wp-admin/includes/media.php';
+    require_once ABSPATH . 'wp-admin/includes/image.php';
+
+    $id = media_handle_sideload( [ 'name' => $check['proper_filename'] ?: $filename, 'tmp_name' => $assembled ], 0 );
+    whh_rmdir( $dir );
+    if ( is_wp_error( $id ) ) {
+        return new WP_REST_Response( [ 'error' => $id->get_error_message() ], 500 );
+    }
+    return new WP_REST_Response( [ 'id' => $id, 'url' => wp_get_attachment_url( $id ) ], 200 );
+}
 
 // ─── Authentication ───────────────────────────────────────────────────────────
 

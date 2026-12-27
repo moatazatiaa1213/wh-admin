@@ -110,13 +110,49 @@ export async function uploadTripImage(
     body = imageBuffer
   }
 
-  let res: Awaited<ReturnType<typeof undiciFetch>>
+  const res = await postMedia(`${base}/wp-json/wp/v2/media`, headers, body)
+  if (!res.ok) throw mediaUploadError(res.status, await res.text())
+  const data = await res.json() as { id: number; source_url: string }
+  return { id: data.id, url: data.source_url }
+}
+
+/**
+ * Forward one piece of a file over 4MB to the plugin's /media/chunk endpoint
+ * (Vercel caps a request at ~4.5MB). The plugin answers the last piece with
+ * the new attachment's id and url.
+ */
+export async function uploadMediaChunk(
+  chunk: Buffer,
+  meta: { uploadId: string; index: number; total: number; filename: string },
+): Promise<{ id?: number; url?: string }> {
+  const base = process.env.WP_BASE_URL
+  const form = new UndiciFormData()
+  form.append('upload_id', meta.uploadId)
+  form.append('index', String(meta.index))
+  form.append('total', String(meta.total))
+  form.append('filename', meta.filename.replace(/[^A-Za-z0-9._-]+/g, '-'))
+  form.append('chunk', new Blob([new Uint8Array(chunk)], { type: 'application/octet-stream' }), 'chunk')
+
+  const res = await postMedia(
+    `${base}/wp-json/whholidays/v1/media/chunk`,
+    { Authorization: `Basic ${wpCredentials()}`, 'User-Agent': WP_USER_AGENT },
+    form,
+  )
+  const text = await res.text()
+  if (!res.ok) throw mediaUploadError(res.status, text)
+  const data = JSON.parse(text) as { id?: number; url?: string }
+  return { id: data.id, url: data.url }
+}
+
+// Full-quality photos make WordPress spend a while generating resized copies,
+// so allow most of the route's 60s limit (see maxDuration on the upload routes).
+async function postMedia(url: string, headers: Record<string, string>, body: Buffer | UndiciFormData) {
   try {
-    res = await undiciFetch(`${base}/wp-json/wp/v2/media`, {
+    return await undiciFetch(url, {
       method: 'POST',
       headers,
       body,
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(55000),
       ...(wpDispatcher ? { dispatcher: wpDispatcher } : {}),
     } as UndiciRequestInit)
   } catch (e) {
@@ -125,20 +161,22 @@ export async function uploadTripImage(
     }
     throw e
   }
-  if (!res.ok) {
-    const err = await res.text()
-    if (res.status === 406 || /mod_security/i.test(err)) {
-      throw new Error("The website's security firewall blocked this file. Upload it in WP Admin → Media instead and paste its link here.")
-    }
-    // WordPress received the file but couldn't write it into wp-content/uploads
-    // — on shared hosting that's almost always the disk or file-count quota.
-    if (/rest_upload_sideload_error|could not be moved/i.test(err)) {
-      throw new Error("The website couldn't save the file on its server — its storage is probably full. Check Disk Usage in your Bluehost control panel, free some space, then try again.")
-    }
-    throw new Error(`WP media upload failed (${res.status}): ${err}`)
+}
+
+function mediaUploadError(status: number, body: string): Error {
+  if (status === 406 || /mod_security/i.test(body)) {
+    return new Error("The website's security firewall blocked this file. Upload it in WP Admin → Media instead and paste its link here.")
   }
-  const data = await res.json() as { id: number; source_url: string }
-  return { id: data.id, url: data.source_url }
+  // WordPress received the file but couldn't write it into wp-content/uploads
+  // — on shared hosting that's almost always the disk or file-count quota.
+  if (/rest_upload_sideload_error|could not be moved/i.test(body)) {
+    return new Error("The website couldn't save the file on its server — its storage is probably full. Check Disk Usage in your Bluehost control panel, free some space, then try again.")
+  }
+  try {
+    const { error } = JSON.parse(body) as { error?: string }
+    if (error) return new Error(error)
+  } catch { /* not JSON */ }
+  return new Error(`WP media upload failed (${status}): ${body}`)
 }
 
 function wpFetch(path: string, init?: { method?: string; body?: string }): Promise<Response> {
