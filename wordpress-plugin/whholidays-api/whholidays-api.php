@@ -1007,25 +1007,27 @@ function whh_clean_title( string $raw ): string {
 
 // ─── [whh_trips] Shortcode ────────────────────────────────────────────────────
 
-function whh_shortcode_trips( array $atts ): string {
-    $atts = shortcode_atts( [ 'limit' => 40 ], $atts );
-
+// Always lists every published trip. A `limit` attribute (the old default
+// was 40) is ignored on purpose: the catalogue page capped at 40 trips and
+// silently hid the rest once there were more.
+function whh_shortcode_trips( $atts = [] ): string {
     $posts = get_posts( [
         'post_type'      => 'tour',
-        'posts_per_page' => (int) $atts['limit'],
+        'posts_per_page' => -1,
         'post_status'    => 'publish',
-        'orderby'        => 'date',
-        'order'          => 'DESC',
     ] );
 
     if ( empty( $posts ) ) {
         return '<p style="text-align:center;color:#888;padding:48px 0;">No trips available at the moment.</p>';
     }
 
+    // Listed in trip-number order (WH-001, WH-002, …), not publish order.
+    $trips = array_map( 'whh_format_tour', $posts );
+    usort( $trips, fn( $a, $b ) => strnatcasecmp( $a['trip_number'], $b['trip_number'] ) );
+
     ob_start();
     echo '<div class="whh-grid">';
-    foreach ( $posts as $whh_post ) {
-        $t     = whh_format_tour( $whh_post );
+    foreach ( $trips as $t ) {
         // Mark as completed if: manually set, SOLD in title, or travel date has passed
         $done  = ( $t['availability'] === 'completed' )
               || ( ! empty( $t['travel_date'] ) && strtotime( $t['travel_date'] ) < time() );

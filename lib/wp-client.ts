@@ -130,6 +130,11 @@ export async function uploadTripImage(
     if (res.status === 406 || /mod_security/i.test(err)) {
       throw new Error("The website's security firewall blocked this file. Upload it in WP Admin → Media instead and paste its link here.")
     }
+    // WordPress received the file but couldn't write it into wp-content/uploads
+    // — on shared hosting that's almost always the disk or file-count quota.
+    if (/rest_upload_sideload_error|could not be moved/i.test(err)) {
+      throw new Error("The website couldn't save the file on its server — its storage is probably full. Check Disk Usage in your Bluehost control panel, free some space, then try again.")
+    }
     throw new Error(`WP media upload failed (${res.status}): ${err}`)
   }
   const data = await res.json() as { id: number; source_url: string }
